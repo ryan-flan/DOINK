@@ -37,6 +37,19 @@ local function RecapAPI()
   end
 end
 
+-- What dealt the killing blow, from its GUID: "player", "pet" (a player's
+-- pet; whose isn't known), "npc" for anything else, or nil
+-- when there is no GUID or the client hides it (secret). Recap entries
+-- carry sourceGUID: Blizzard's own Forever UI reads deathEvents[1].sourceGUID
+-- (Blizzard_PTRFeedback_Events.lua). Player GUIDs start "Player-". Some
+-- summons (totems, guardians) may carry Creature- GUIDs and read as "npc".
+local function KillerKind(guid)
+  if ns.IsSecret(guid) or type(guid) ~= "string" or guid == "" then return nil end
+  if guid:find("^Player%-") then return "player" end
+  if guid:find("^Pet%-") then return "pet" end
+  return "npc"
+end
+
 local function Show(v)
   if v == nil then return "nil" end
   if ns.IsSecret(v) then return "<secret>" end
@@ -66,7 +79,8 @@ end
 -- The recap's entries, newest first: by timestamp when the client stamps
 -- them, otherwise in list order, since Blizzard's own recap marks entry 1
 -- as the hit that caused the death (`causedDeath = i == 1` in
--- Blizzard_DeathRecap.lua). Returns killer, environment, found.
+-- Blizzard_DeathRecap.lua). Returns killer, environment, found, and the
+-- killer's kind (KillerKind of that hit's sourceGUID).
 -- environment is the newest entry's environmentalType upper-cased
 -- (FALLING, DROWNING, FATIGUE, FIRE, LAVA, SLIME), so chat and Discord
 -- can word those deaths themselves. killer is the newest attacker that
@@ -101,17 +115,18 @@ local function Cause()
   for _, item in ipairs(entries) do
     local source = Plain(item.e.sourceName)
     if type(source) == "string" and source ~= "" and not IsPlayer(source) then
-      return source, nil, true
+      return source, nil, true, KillerKind(item.e.sourceGUID)
     end
   end
   return nil, nil, true
 end
 
-local function EmitDeath(killer, environment)
+local function EmitDeath(killer, environment, kind)
   retryPending = false
   lastDeath = GetTime()
   local zone, subzone = Location()
   ns:Emit("death", { zone = zone, subzone = subzone, killer = killer or ns.Json.null,
+                     killer_kind = kind or ns.Json.null,
                      environment = environment or ns.Json.null })
 end
 
@@ -128,17 +143,20 @@ ns.Notifiers.Death = {
       ns:Debug("death: duplicate PLAYER_DEAD within %ds, ignored", DEATH_COOLDOWN)
       return
     end
-    local killer, environment, found = Cause()
+    local killer, environment, found, kind = Cause()
     if found or not (RecapAPI() and C_Timer) then
-      return EmitDeath(killer, environment)
+      return EmitDeath(killer, environment, kind)
     end
     -- The recap may land a moment after PLAYER_DEAD; give it one chance.
     retryPending = true
-    C_Timer.After(RECAP_RETRY, function() EmitDeath(Cause()) end)
+    C_Timer.After(RECAP_RETRY, function()
+      local k, env, _, kd = Cause()
+      EmitDeath(k, env, kd)
+    end)
   end,
 
   Test = function()
     local zone, subzone = Location()
-    return { zone = zone, subzone = subzone, killer = "Hogger", environment = ns.Json.null }
+    return { zone = zone, subzone = subzone, killer = "Hogger", killer_kind = "npc", environment = ns.Json.null }
   end,
 }
