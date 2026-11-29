@@ -313,7 +313,14 @@ By default only wins are recorded.
   "seq": 50, "ts": 1759300800, "char": "Flano", "surname": "Wren",
   "realm": "Whatever", "class": "WARRIOR", "level": 20,
   "type": "battleground",
-  "data": { "name": "Warsong Gulch", "won": true }
+  "data": {
+    "name": "Warsong Gulch", "won": true,
+    "score": {
+      "killing_blows": 6, "honorable_kills": 31, "deaths": 2, "honor": 412,
+      "damage": 48210, "healing": 2104,
+      "team": 10, "rank": { "damage": 2, "healing": 7, "honor": 3, "killing_blows": 1 }
+    }
+  }
 }
 ```
 
@@ -321,8 +328,22 @@ By default only wins are recorded.
 |---|---|---|
 | `name` | string | The battleground's name. |
 | `won` | boolean | Whether this character's faction won. |
+| `score` | object or null | This character's row of the end-of-match scoreboard. `null` when the game didn't let the addon read it (see below). |
+| `score.killing_blows` | integer | Killing blows. |
+| `score.honorable_kills` | integer | Honorable kills. |
+| `score.deaths` | integer | Deaths. |
+| `score.honor` | integer | Honor gained in the match. |
+| `score.damage` | integer | Damage done. |
+| `score.healing` | integer | Healing done. |
+| `score.team` | integer or null | Players on this character's side, this character included. `null` when any teammate's row couldn't be read. |
+| `score.rank` | object or null | Where `damage`, `healing`, `honor` and `killing_blows` put this character on their side: 1 is the most, ties share a rank. `null` with `team`. |
 
 By default only wins are recorded.
+
+The scores are hidden from addons while a match is on. The addon reads them
+when the winner is known; if the game still hides them, the result waits
+up to about six seconds for them and is then recorded with `score` null.
+Leaving the battleground in that time records it at once, with `score` null.
 
 ### `session`
 

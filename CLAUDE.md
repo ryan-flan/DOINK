@@ -224,7 +224,7 @@ Rules:
   - `skill_up`:  `{"skill": "Blacksmithing", "rank": 150, "max_rank": 150|null}`
   - `mount`:     `{"name": "Gray Wolf"|null, "item_id": 5656|null, "spell_id": 6777|null, "link": "|Hitem..."|null, "bought": true|false}`
   - `duel`:      `{"opponent": "Grakkor Highmountain", "won": true|false, "fled": true|false, "makgora": true|false}`
-  - `battleground`: `{"name": "Warsong Gulch", "won": true|false}`
+  - `battleground`: `{"name": "Warsong Gulch", "won": true|false, "score": {"killing_blows", "honorable_kills", "deaths", "honor", "damage", "healing", "team"|null, "rank": {"damage", "healing", "honor", "killing_blows"}|null}|null}`
   - `session`:   `{"state": "login"|"reload"|"logout", "settings": {"recorded": [types], "played", "group", "realtime", "realtime_image"}}`
   - `pvp_kill`:  `{"victim": "Grakkor"|null, "class": "SHAMAN"|null, "race": "Orc"|null, "level": 24|null, "zone": "Westfall", "subzone": "..."|null}`
 - `loot.boe` is `bindType == 2` (Bind on Equip; `null` when the bind type is
@@ -248,7 +248,7 @@ Rules:
 | `skill_up`  | `CHAT_MSG_SKILL`           | milestones only (75/150/225/300)                 |
 | `mount`     | `NEW_MOUNT_ADDED`, `CHAT_MSG_LOOT` | always (one per 120 s)                   |
 | `duel`      | `CHAT_MSG_SYSTEM`          | wins only (`wins_only`)                          |
-| `battleground` | `UPDATE_BATTLEFIELD_STATUS`, `PVP_MATCH_COMPLETE`, `PLAYER_ENTERING_WORLD` | wins only (`wins_only`) |
+| `battleground` | `UPDATE_BATTLEFIELD_STATUS`, `PVP_MATCH_COMPLETE`, `PLAYER_ENTERING_WORLD`, `UPDATE_BATTLEFIELD_SCORE` | wins only (`wins_only`) |
 | `session`   | `PLAYER_ENTERING_WORLD` (login/reload), `PLAYER_LOGOUT` | always; record-only |
 | `pvp_kill`  | `PARTY_KILL`               | our killing blows on players (`Player-` GUID) |
 
@@ -1107,6 +1107,19 @@ fixture included; that's a stand-in for the real name, by decision.)
     (`Blizzard_DeathRecap.lua`: `causedDeath = i == 1`). Whether recap
     fields are secret after a PvP death is undocumented. Check: after
     dying to a player, `/dump C_DeathRecap.GetRecapEvents()[1]`.
+  - The end-of-match scoreboard (checked 2026-11-29 against build 1.60.1
+    (71139)): `C_PvP.GetScoreInfoByPlayerGuid(guid)` and
+    `C_PvP.GetScoreInfo(index)` return `PVPScoreInfo` (killingBlows,
+    honorableKills, deaths, honorGained, damageDone, healingDone, faction
+    0/1 like `GetBattlefieldWinner`, and more), both tagged
+    `SecretInActivePvPMatch`: secret "when PvP match addon restrictions are
+    in effect". Blizzard's own results screen reads the player's row on
+    `PVP_MATCH_COMPLETE` (`Blizzard_PVPMatch/PVPMatchResults.lua`) and
+    refreshes with `RequestBattlefieldScoreData()` and
+    `UPDATE_BATTLEFIELD_SCORE` (`PVPMatchScoreboard.lua`), so the row is
+    expected to be readable once the match is over; whether it is, is
+    unverified. Check: on the results screen,
+    `/dump issecretvalue(C_PvP.GetScoreInfoByPlayerGuid(UnitGUID("player")).killingBlows)`.
   - `PARTY_KILL(attackerGUID, targetGUID)` exists, tagged
     `SecretWhenUnitIdentityRestricted`: secret "when the unit isn't
     player-controlled or in the party/raid". Check: register it, kill a

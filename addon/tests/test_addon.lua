@@ -791,6 +791,113 @@ test("battleground: win recorded once per visit, loss ignored by default", funct
   fire("PLAYER_ENTERING_WORLD")
 end)
 
+-- The end-of-match scoreboard (C_PvP), for the battleground tests below.
+-- Rows: us (Alliance), two teammates, one Horde player.
+local function scoreRow(guid, faction, kb, hk, deaths, honor, damage, healing)
+  return { guid = guid, faction = faction, killingBlows = kb, honorableKills = hk, deaths = deaths,
+    honorGained = honor, damageDone = damage, healingDone = healing }
+end
+local scoreRows, scoreRequests
+local function withScoreboard(rows)
+  scoreRows, scoreRequests = rows, 0
+  C_PvP = {
+    GetScoreInfoByPlayerGuid = function(guid)
+      for _, r in ipairs(scoreRows) do if r.guid == guid then return r end end
+    end,
+    GetScoreInfo = function(i) return scoreRows[i] end,
+  }
+  GetNumBattlefieldScores = function() return #scoreRows end
+  RequestBattlefieldScoreData = function() scoreRequests = scoreRequests + 1 end
+end
+local function withoutScoreboard()
+  C_PvP, GetNumBattlefieldScores, RequestBattlefieldScoreData = nil, nil, nil
+  issecretvalue = nil
+  instanceKind, bgWinner = "none", nil
+  fire("PLAYER_ENTERING_WORLD")
+  timers = {}
+end
+local function ourMatch()
+  return {
+    scoreRow("Player-1-ABC", 1, 6, 31, 2, 412, 48210, 2104),
+    scoreRow("Player-1-DEF", 1, 9, 30, 4, 400, 61000, 0),
+    scoreRow("Player-1-GHI", 1, 2, 28, 1, 398, 12000, 35000),
+    scoreRow("Player-2-XYZ", 0, 20, 40, 3, 500, 90000, 90000),
+  }
+end
+
+test("battleground: the result carries our scoreboard row and our rank on our team", function()
+  withScoreboard(ourMatch())
+  local n = count()
+  instanceKind, bgWinner = "pvp", 1
+  fire("PVP_MATCH_COMPLETE")
+  eq(count(), n + 1, "sent at once when the scoreboard can be read")
+  assert(has('"score":{"damage":48210,"deaths":2,"healing":2104,"honor":412,"honorable_kills":31,'
+    .. '"killing_blows":6,"rank":{"damage":2,"healing":2,"honor":1,"killing_blows":2},"team":3}'), last())
+  eq(#timers, 0, "nothing waits")
+  withoutScoreboard()
+end)
+
+test("battleground: a secret scoreboard waits for UPDATE_BATTLEFIELD_SCORE, then sends", function()
+  withScoreboard(ourMatch())
+  local hidden = true
+  issecretvalue = function(v) return hidden and type(v) == "number" end
+  local n = count()
+  instanceKind, bgWinner = "pvp", 1
+  fire("PVP_MATCH_COMPLETE")
+  eq(count(), n, "waits for the scores")
+  eq(scoreRequests, 1, "asks the server for them")
+  fire("UPDATE_BATTLEFIELD_SCORE")
+  eq(count(), n, "still secret: still waiting")
+  hidden = false
+  fire("UPDATE_BATTLEFIELD_SCORE")
+  eq(count(), n + 1, "sent once readable")
+  assert(has('"won":true') and has('"killing_blows":6'), last())
+  runTimers()
+  fire("UPDATE_BATTLEFIELD_SCORE")
+  eq(count(), n + 1, "sent once, the pending timer does nothing")
+  withoutScoreboard()
+end)
+
+test("battleground: a scoreboard that never opens up sends the result without it", function()
+  withScoreboard(ourMatch())
+  issecretvalue = function(v) return type(v) == "number" end
+  local n = count()
+  instanceKind, bgWinner = "pvp", 1
+  fire("PVP_MATCH_COMPLETE")
+  eq(count(), n, "waiting")
+  runTimers()
+  eq(count(), n + 1, "sent after the last try")
+  assert(has('"won":true') and has('"score":null'), last())
+  eq(scoreRequests, 3, "asked once per try")
+  withoutScoreboard()
+end)
+
+test("battleground: leaving while the scoreboard is hidden sends the result at once", function()
+  withScoreboard(ourMatch())
+  issecretvalue = function(v) return type(v) == "number" end
+  local n = count()
+  instanceKind, bgWinner = "pvp", 1
+  fire("PVP_MATCH_COMPLETE")
+  eq(count(), n, "waiting")
+  instanceKind = "none"
+  fire("PLAYER_ENTERING_WORLD")
+  eq(count(), n + 1, "sent on the way out")
+  assert(has('"name":"Deadmines"') and has('"score":null'), last())
+  runTimers()
+  eq(count(), n + 1, "the leftover timer sends nothing")
+  withoutScoreboard()
+end)
+
+test("battleground: a teammate's hidden row nulls the ranks, not the score", function()
+  local rows = ourMatch()
+  withScoreboard(rows)
+  issecretvalue = function(v) return v == rows[2].damageDone end
+  instanceKind, bgWinner = "pvp", 1
+  fire("PVP_MATCH_COMPLETE")
+  assert(has('"killing_blows":6') and has('"rank":null') and has('"team":null'), last())
+  withoutScoreboard()
+end)
+
 test("boss_kill: first kill flagged once, group lists party members, first_kill_only skips repeats", function()
   local n = count()
   partyOn = true

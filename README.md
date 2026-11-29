@@ -533,7 +533,7 @@ One folder, `DOINK`, 16 files, about 2,200 lines of Lua, no third-party code:
 | `Notifiers/SkillUp.lua` | Listens to `CHAT_MSG_SKILL`. |
 | `Notifiers/Mount.lua` | Listens to `NEW_MOUNT_ADDED`, `CHAT_MSG_LOOT`, `MERCHANT_SHOW` and `MERCHANT_CLOSED`. |
 | `Notifiers/Duel.lua` | Listens to `CHAT_MSG_SYSTEM`. |
-| `Notifiers/Battleground.lua` | Listens to `UPDATE_BATTLEFIELD_STATUS`, `PVP_MATCH_COMPLETE` and `PLAYER_ENTERING_WORLD`. |
+| `Notifiers/Battleground.lua` | Listens to `UPDATE_BATTLEFIELD_STATUS`, `PVP_MATCH_COMPLETE`, `PLAYER_ENTERING_WORLD` and `UPDATE_BATTLEFIELD_SCORE`. |
 | `Transports/Screenshot.lua` | Optional, off by default: [instant posts](#instant-posts-realtime) for the companion. Listens to `SCREENSHOT_SUCCEEDED`, `SCREENSHOT_FAILED`, `ADDON_ACTION_BLOCKED` and `ADDON_ACTION_FORBIDDEN`; creates nothing unless enabled. |
 
 The addon registers only the events listed above (plus `ADDON_LOADED`,

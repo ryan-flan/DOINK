@@ -176,10 +176,35 @@
     },
     "battleground": {
       "type": "object",
-      "required": ["name", "won"],
+      "required": ["name", "won", "score"],
       "properties": {
         "name": { "type": "string", "description": "The battleground's name in the player's game language." },
-        "won": { "type": "boolean", "description": "Whether this character's faction won." }
+        "won": { "type": "boolean", "description": "Whether this character's faction won." },
+        "score": {
+          "type": ["object", "null"],
+          "description": "This character's row of the end-of-match scoreboard. null when the game didn't let the addon read it.",
+          "required": ["killing_blows", "honorable_kills", "deaths", "honor", "damage", "healing", "team", "rank"],
+          "properties": {
+            "killing_blows": { "type": "integer", "minimum": 0 },
+            "honorable_kills": { "type": "integer", "minimum": 0 },
+            "deaths": { "type": "integer", "minimum": 0 },
+            "honor": { "type": "integer", "minimum": 0, "description": "Honor gained in the match." },
+            "damage": { "type": "integer", "minimum": 0, "description": "Damage done." },
+            "healing": { "type": "integer", "minimum": 0, "description": "Healing done." },
+            "team": { "type": ["integer", "null"], "minimum": 1, "description": "Players on this character's side, this character included. null when any teammate's row couldn't be read." },
+            "rank": {
+              "type": ["object", "null"],
+              "description": "Where this character's damage, healing, honor and killing blows rank on their side: 1 is the most, ties share a rank. null with team.",
+              "required": ["damage", "healing", "honor", "killing_blows"],
+              "properties": {
+                "damage": { "type": "integer", "minimum": 1 },
+                "healing": { "type": "integer", "minimum": 1 },
+                "honor": { "type": "integer", "minimum": 1 },
+                "killing_blows": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        }
       }
     },
     "session": {

@@ -36,8 +36,15 @@ var testFixtures = map[string]map[string]any{
 		"name": "Gray Wolf", "item_id": 5656.0, "spell_id": nil,
 		"link": "|cnIQ3:|Hitem:5656::::::::|h[Gray Wolf]|h|r", "bought": true,
 	},
-	"duel":         {"opponent": "Grakkor Highmountain", "won": true, "fled": false, "makgora": false},
-	"battleground": {"name": "Warsong Gulch", "won": true},
+	"duel": {"opponent": "Grakkor Highmountain", "won": true, "fled": false, "makgora": false},
+	"battleground": {
+		"name": "Warsong Gulch", "won": true,
+		"score": map[string]any{
+			"killing_blows": 6.0, "honorable_kills": 31.0, "deaths": 2.0, "honor": 412.0,
+			"damage": 48210.0, "healing": 2104.0, "team": 10.0,
+			"rank": map[string]any{"damage": 2.0, "healing": 7.0, "honor": 3.0, "killing_blows": 1.0},
+		},
+	},
 	"session": {
 		"state": "login",
 		"settings": map[string]any{
