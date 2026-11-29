@@ -199,10 +199,14 @@ func TestParseEvents(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	e := Event{Char: "Flano", Surname: "Wren", Realm: "R"}
-	if e.FullName() != "Flano Wren" || e.Key() != "Flano Wren-R" || e.LegacyKey() != "Flano-R" {
+	if e.FullName() != "Flano Wren" || e.Key() != "Flano Wren" || e.LegacyKey() != "Flano-R" {
 		t.Errorf("%q %q %q", e.FullName(), e.Key(), e.LegacyKey())
 	}
-	e.Surname = ""
+	e.Realm = "" // the 2026-11-20 Forever hotfix
+	if e.Key() != "Flano Wren" {
+		t.Errorf("blank realm: %q", e.Key())
+	}
+	e.Surname, e.Realm = "", "R"
 	if e.FullName() != "Flano" || e.Key() != "Flano-R" {
 		t.Errorf("%q %q", e.FullName(), e.Key())
 	}
@@ -270,5 +274,22 @@ func TestDecodeEventPlayed(t *testing.T) {
 		if _, err := DecodeEvent([]byte(base + `,"played":` + bad + `}`)); err == nil || err.Error() != "played isn't a whole number of seconds" {
 			t.Errorf("%s: %v", bad, err)
 		}
+	}
+}
+
+func TestEventsBlocksAreNumbered(t *testing.T) {
+	file := []byte(`["events"] = {
+"{\"char\":\"A\",\"realm\":\"R\",\"seq\":1,\"type\":\"level_up\"}",
+},
+["events"] = {
+"{\"char\":\"A\",\"realm\":\"\",\"seq\":1,\"type\":\"level_up\"}",
+"{\"char\":\"A\",\"realm\":\"\",\"seq\":2,\"type\":\"level_up\"}",
+},`)
+	var blocks []int
+	for _, e := range ParseEvents(file) {
+		blocks = append(blocks, e.Block)
+	}
+	if !reflect.DeepEqual(blocks, []int{0, 1, 1}) {
+		t.Errorf("blocks %v", blocks)
 	}
 }

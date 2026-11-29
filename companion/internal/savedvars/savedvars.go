@@ -49,6 +49,9 @@ type Event struct {
 	// Raw is the event's JSON as the addon queued it (invalid UTF-8
 	// replaced), for forward_url. Empty for events built in code.
 	Raw []byte
+	// Block numbers the file's events blocks (one per saved character
+	// entry) from 0, so two entries of one character can be told apart.
+	Block int
 }
 
 // FullName is "Flano Wren" on Forever (surnames), "Flano" elsewhere.
@@ -59,8 +62,16 @@ func (e Event) FullName() string {
 	return e.Char
 }
 
-// Key is the addon's per-character key, e.g. "Flano Wren-Classic Beta PvE 2".
-func (e Event) Key() string { return e.FullName() + "-" + e.Realm }
+// Key is the addon's per-character key: the full name on Forever ("Flano
+// Wren"; full names are unique there and the realm has been blank since the
+// 2026-11-20 hotfix), "Flano-Some Realm" elsewhere. Before v0.20.0 Forever
+// keys carried the realm too; State.Adopt carries those over.
+func (e Event) Key() string {
+	if e.Surname != "" {
+		return e.FullName()
+	}
+	return e.Char + "-" + e.Realm
+}
 
 // LegacyKey is the key used before surnames existed (v0.2.0).
 func (e Event) LegacyKey() string { return e.Char + "-" + e.Realm }
@@ -73,8 +84,11 @@ var (
 // ParseEvents returns every valid event in the file, in file order.
 func ParseEvents(file []byte) []Event {
 	var events []Event
-	for _, m := range eventsBlock.FindAllIndex(file, -1) {
-		events = append(events, parseBlock(file, m[1])...)
+	for b, m := range eventsBlock.FindAllIndex(file, -1) {
+		for _, e := range parseBlock(file, m[1]) {
+			e.Block = b
+			events = append(events, e)
+		}
 	}
 	return events
 }

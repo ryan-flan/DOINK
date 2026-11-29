@@ -208,7 +208,7 @@ Everything the addon announces can also land in Discord:
 > Item Level 27 · Binds when picked up · Back · 22 Armor · +3 Stamina ·
 > Requires Level 22 · Equip: +10 Attack Power.
 > Vendor value: 12s 15c
-> Flano Wren-Whatever
+> Flano Wren
 
 (an embed in the item's quality colour, with the item's icon, its tooltip
 from Wowhead and the name linking to Wowhead; level-ups and deaths use your

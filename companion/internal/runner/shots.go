@@ -160,6 +160,7 @@ func (s *Shots) event(d Deps, path string, r shot.Result, svPaths []string) {
 		return
 	}
 	key := e.Key()
+	carryOver(d, e)
 	if !d.State.IsPending(key, e.Seq) {
 		s.remove(d, path) // posted already (from the file, or before a restart)
 		return

@@ -244,7 +244,7 @@ for _, file in ipairs({ "Json.lua", "Defaults.lua", "Core.lua",
 end
 
 -- SavedVariables as written by v0.2.0, before surnames were known.
-local OLD_KEY, NEW_KEY = "Flano-Classic Beta PvE 2", "Flano Wren-Classic Beta PvE 2"
+local OLD_KEY, NEW_KEY = "Flano-Classic Beta PvE 2", "Flano Wren" -- full name only since v0.20.0
 local OLD_HOOK = "https://discord.com/api/webhooks/9/old"
 DOINKDB = {
   version = 1,
@@ -1507,6 +1507,74 @@ test("upgrade: v0.17 characters keep their effective settings, new ones start of
   fire("PLAYER_LOGIN")
   eq(next(ns.db.chars[key].config), nil, "no overrides for a new character")
   eq(ns.db.chars[key].optIn, true, "marked")
+end)
+
+-- The 2026-11-20 Forever hotfix: GetRealmName() returns "". Characters are
+-- keyed by full name now; entries saved under a realm (and the blank-realm
+-- ones made since the hotfix) move to it.
+local function login()
+  printed = {}
+  fire("PLAYER_LOGIN")
+  return table.concat(printed, "\n")
+end
+
+test("realm: a realm-keyed entry moves to the full-name key", function()
+  local saved, savedHooks = ns.db.chars, ns.db.webhooks
+  local realmGetter = GetRealmName
+  GetRealmName = function() return "" end
+  local REALM_KEY = "Flano Wren-CAMWOW US2 Realm 6 PvP"
+  local hook = "https://discord.com/api/webhooks/1/realm"
+  ns.db.chars = { [REALM_KEY] = { optIn = true, seq = 26, events = { "e26" },
+    kills = { ["672"] = 5 }, config = { level_up = { enabled = true } } } }
+  ns.db.webhooks = { [REALM_KEY] = hook }
+  local out = login()
+  eq(ns.player.key, "Flano Wren", "key has no realm")
+  eq(ns.db.chars[REALM_KEY], nil, "old entry gone")
+  local c = ns.db.chars["Flano Wren"]
+  eq(c.seq, 26, "seq kept"); eq(c.events[1], "e26", "events kept")
+  eq(c.kills["672"], 5, "first kills kept")
+  eq(c.config.level_up.enabled, true, "settings kept")
+  eq(ns.db.webhooks["Flano Wren"], hook, "webhook moved")
+  eq(ns.db.webhooks[REALM_KEY], nil, "old webhook key gone")
+  assert(out:find("moved saved data from " .. REALM_KEY .. " to Flano Wren", 1, true), out)
+
+  -- An old entry plus the blank-realm one made since the hotfix: merged.
+  ns.db.chars = {
+    [REALM_KEY] = { optIn = true, seq = 26, events = { "e26" }, kills = { ["672"] = 5, ["700"] = 9 },
+      config = { level_up = { enabled = true }, loot = { enabled = true, min_quality = 4 } } },
+    ["Flano Wren-"] = { optIn = true, seq = 3, events = { "e3" }, kills = { ["700"] = 7 },
+      config = { loot = { enabled = false } } },
+  }
+  ns.db.webhooks = { ["Flano Wren-"] = hook }
+  login()
+  c = ns.db.chars["Flano Wren"]
+  eq(ns.db.chars["Flano Wren-"], nil, "blank entry gone")
+  eq(ns.db.chars[REALM_KEY], nil, "realm entry gone")
+  eq(c.seq, 26, "seq continues above both"); eq(c.events[1], "e3", "the live (blank) queue")
+  eq(c.config.loot.enabled, false, "the re-ticked choice wins")
+  eq(c.config.loot.min_quality, 4, "gaps filled from the old entry")
+  eq(c.config.level_up.enabled, true, "old setting kept")
+  eq(c.kills["672"], 5, "kill from the old entry"); eq(c.kills["700"], 7, "earlier kill time")
+  eq(ns.db.webhooks["Flano Wren"], hook, "blank entry's webhook moved")
+
+  -- Two realms: can't tell which is this character, so nothing moves.
+  ns.db.chars = { ["Flano Wren-A"] = { seq = 1, config = {} }, ["Flano Wren-B"] = { seq = 2, config = {} } }
+  ns.db.webhooks = {}
+  out = login()
+  assert(ns.db.chars["Flano Wren-A"] and ns.db.chars["Flano Wren-B"], "both left alone")
+  assert(out:find("several realms (Flano Wren-A, Flano Wren-B)", 1, true), out)
+
+  -- A non-Forever character (no surname) keeps the realm in its key.
+  local unitName = UnitName
+  UnitName = function() return "Flano" end
+  GetRealmName = realmGetter
+  login()
+  eq(ns.player.key, "Flano-Classic Beta PvE 2", "realm key without a surname")
+  UnitName = unitName
+
+  ns.db.chars, ns.db.webhooks = saved, savedHooks
+  login()
+  eq(ns.player.key, NEW_KEY, "back to the suite's character")
 end)
 
 ------------------------------------------------------------------ time played

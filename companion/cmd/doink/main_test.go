@@ -103,7 +103,7 @@ func TestDecodeScreenshots(t *testing.T) {
 		t.Errorf("exit %d", code)
 	}
 	text := out.String()
-	if !strings.Contains(text, "event #5 level_up Flano Wren-R") || !strings.Contains(text, "plain.png: no DOINK code found") {
+	if !strings.Contains(text, "event #5 level_up Flano Wren") || !strings.Contains(text, "plain.png: no DOINK code found") {
 		t.Errorf("output:\n%s", text)
 	}
 	if _, err := os.Stat(withCode); err != nil {
@@ -123,7 +123,7 @@ func TestDecodeScreenshots(t *testing.T) {
 	os.WriteFile(flagged, buf.Bytes(), 0o644)
 	out.Reset()
 	decodeScreenshots([]string{flagged}, &out)
-	if !strings.Contains(out.String(), "event #5 level_up Flano Wren-R (attach screenshot)") {
+	if !strings.Contains(out.String(), "event #5 level_up Flano Wren (attach screenshot)") {
 		t.Errorf("flagged output:\n%s", out.String())
 	}
 	if code := decodeScreenshots([]string{filepath.Join(dir, "missing.png")}, &out); code != 1 {

@@ -187,14 +187,18 @@ func webhooksBlock(hooks map[string]string) string {
 }
 
 func eventsFileAs(char, surname string, seqs ...int) string {
+	return eventsFileAt(char, surname, "R", 1790870764, seqs...)
+}
+
+func eventsFileAt(char, surname, realm string, ts int64, seqs ...int) string {
 	extra := ""
 	if surname != "" {
 		extra = `\"surname\":\"` + surname + `\",`
 	}
 	var lines []string
 	for _, s := range seqs {
-		lines = append(lines, fmt.Sprintf(`"{%s\"char\":\"%s\",\"class\":\"MAGE\",\"data\":{\"level\":%d},\"realm\":\"R\",\"seq\":%d,\"ts\":1790870764,\"type\":\"level_up\"}",`,
-			extra, char, s, s))
+		lines = append(lines, fmt.Sprintf(`"{%s\"char\":\"%s\",\"class\":\"MAGE\",\"data\":{\"level\":%d},\"realm\":\"%s\",\"seq\":%d,\"ts\":%d,\"type\":\"level_up\"}",`,
+			extra, char, s, realm, s, ts))
 	}
 	return "[\"events\"] = {\n" + strings.Join(lines, "\n") + "\n},"
 }
@@ -355,11 +359,67 @@ func TestSurnameUpgradeCarriesHistory(t *testing.T) {
 	if !ok || !reflect.DeepEqual(f.sender.titles(), []string{"Flano Wren reached level 3"}) {
 		t.Errorf("ok %v titles %v", ok, f.sender.titles())
 	}
-	if lastSeen(s, "Flano Wren-R") != 3 || lastSeen(s, "Flano-R") != -1 {
-		t.Errorf("new %d legacy %d", lastSeen(s, "Flano Wren-R"), lastSeen(s, "Flano-R"))
+	if lastSeen(s, "Flano Wren") != 3 || lastSeen(s, "Flano-R") != -1 {
+		t.Errorf("new %d legacy %d", lastSeen(s, "Flano Wren"), lastSeen(s, "Flano-R"))
 	}
-	if !f.logs.has("INFO", "Flano Wren-R: carried over posting history from Flano-R") {
+	if !f.logs.has("INFO", "Flano Wren: carried over posting history from Flano-R") {
 		t.Errorf("logs %v", f.logs.recs)
+	}
+}
+
+// v0.20.0: Forever characters are keyed by full name. The realm went blank
+// in the 2026-11-20 hotfix, so pre-v0.20 state sits under "Name Surname-Realm"
+// and, since then, "Name Surname-".
+func TestRealmKeyHistoryCarriesOver(t *testing.T) {
+	f := newFixture(t)
+	s := f.state()
+	s.MarkPosted("Flano Wren-Old Realm", 26, 0)
+	s.MarkFile("Flano Wren-Old Realm", 26)
+	// The addon moved the entry: old events keep their realm, a new one has none.
+	moved := strings.TrimSuffix(eventsFileAt("Flano", "Wren", "Old Realm", 1790870000, 25, 26), "\n},") + "\n" +
+		strings.TrimPrefix(eventsFileAt("Flano", "Wren", "", 1790870764, 27), "[\"events\"] = {\n")
+	ok, s := f.run(moved, s)
+	if !ok || !reflect.DeepEqual(f.sender.titles(), []string{"Flano Wren reached level 27"}) {
+		t.Errorf("ok %v titles %v", ok, f.sender.titles())
+	}
+	if lastSeen(s, "Flano Wren") != 27 || lastSeen(s, "Flano Wren-Old Realm") != -1 {
+		t.Errorf("new %d old %d", lastSeen(s, "Flano Wren"), lastSeen(s, "Flano Wren-Old Realm"))
+	}
+	if !f.logs.has("INFO", "Flano Wren: carried over posting history from Flano Wren-Old Realm") {
+		t.Errorf("logs %v", f.logs.recs)
+	}
+}
+
+// An addon older than v0.20.0 keeps two entries after the hotfix, each
+// with its own seq: only the one still being written is current.
+func TestTwoEntriesOfOneCharacterUseTheNewest(t *testing.T) {
+	f := newFixture(t)
+	s := f.state()
+	s.MarkPosted("Flano Wren-Old Realm", 26, 0)
+	s.MarkFile("Flano Wren-Old Realm", 26)
+	s.MarkPosted("Flano Wren-", 3, 0)
+	s.MarkFile("Flano Wren-", 3)
+	ok, s := f.run(eventsFileAt("Flano", "Wren", "Old Realm", 1790000000, 25, 26)+"\n"+
+		eventsFileAt("Flano", "Wren", "", 1790870764, 1, 2, 3, 4), s)
+	if !ok || !reflect.DeepEqual(f.sender.titles(), []string{"Flano Wren reached level 4"}) {
+		t.Errorf("ok %v titles %v", ok, f.sender.titles())
+	}
+	if lastSeen(s, "Flano Wren") != 4 {
+		t.Errorf("last seen %d", lastSeen(s, "Flano Wren"))
+	}
+	if !f.logs.has("WARN", "Flano Wren: saved under 2 entries; using the newest") {
+		t.Errorf("logs %v", f.logs.recs)
+	}
+}
+
+func TestOldRealmWebhookStillFound(t *testing.T) {
+	cfg := &config.Config{WebhookURL: configHook}
+	if got := WebhookFor("Flano Wren", map[string]string{"*": gameHook, "Flano Wren-R": charHook}, cfg); got != charHook {
+		t.Errorf("got %q", got)
+	}
+	two := map[string]string{"*": gameHook, "Flano Wren-A": charHook, "Flano Wren-B": charHook + "2"}
+	if got := WebhookFor("Flano Wren", two, cfg); got != gameHook {
+		t.Errorf("ambiguous: got %q", got)
 	}
 }
 

@@ -146,10 +146,24 @@ Rules:
 - Forever characters have surnames, and only the **full name** is unique.
   `char` stays the first name; `surname` is present when the client has one.
   Character keys everywhere (DB `chars`, `webhooks`, companion `state.json`)
-  are `"<char> <surname>-<realm>"`, or `"<char>-<realm>"` without a surname.
-  Source: `UnitName("player")` returns the surname as its 2nd value on Forever
-  (verified; nil elsewhere). Since v0.3.0; both halves migrate v0.2.0's
-  first-name keys (the addon also stamps `surname` into queued events).
+  are `"<char> <surname>"` (no realm) when there is a surname, else
+  `"<char>-<realm>"`. Source: `UnitName("player")` returns the surname as
+  its 2nd value on Forever (verified; nil elsewhere). Since v0.3.0; both
+  halves migrate v0.2.0's first-name keys (the addon also stamps `surname`
+  into queued events). Since v0.20.0 Forever keys carry no realm: the
+  2026-11-20 hotfix made `GetRealmName()` return `""` (issue #11), which
+  had silently given every character a fresh, all-off entry. Migration:
+  the addon (`MigrateToFullName`) folds `"<full name>-<realm>"` and the
+  blank-realm `"<full name>-"` into the new key (config: the blank
+  entry's choices win, gaps filled from the old; kills: union; queue: the
+  blank entry's; `seq`: the higher; webhooks moved), and leaves things
+  alone with a warning if several realms exist. The companion's
+  `State.Adopt` moves state the same way (the entry matching the newest
+  event's old key, else the one that saw the highest seq), and while an
+  older addon still has two entries for one character, `newestEntry` uses
+  only the most recently written one. `WebhookFor` also accepts a single
+  `"<key>-…"` in-game webhook from an older addon. The event's `realm`
+  field is unchanged (`""` on Forever now).
 - `played` is the character's total time played in whole seconds, present
   only when the player turned it on (`general.played`, off by default;
   `/doink played on|off`, Settings checkbox; per character) and the client
@@ -163,7 +177,7 @@ Rules:
   shows it on the level-up embed only ("Time played: 4d 17h 27m");
   `forward_url` receivers get it on every event. An event whose `played`
   isn't a non-negative integer is skipped like any bad entry.
-- Webhook for a character's events: `webhooks["Name-Realm"]`, else
+- Webhook for a character's events: `webhooks[<char key>]`, else
   `webhooks["*"]`, else the companion's `config.toml`. Set in game with
   `/doink webhook [here] <url>`; never print a full URL in chat.
 - `loot.vendor_value` is the whole stack (`sellPrice * qty`), in copper.
@@ -471,7 +485,7 @@ tests/test_addon.lua`.
 - Discord: one embed per event, colour by class (loot uses item-quality
   colour), Wowhead links for items and quests
   (`https://www.wowhead.com/forever/item=<id>`, `/quest=<id>`; verified),
-  footer `Name Surname-Realm`, `[TEST] ` titles for test events. Up to 10
+  footer = the character key (`Name Surname` on Forever), `[TEST] ` titles for test events. Up to 10
   embeds per message (Discord's limit); one `Pool` entry per webhook URL,
   each with at least 2 s between messages (longer if
   `X-RateLimit-Remaining` is 0); 429 `retry_after` is respected (1 s if the
@@ -535,7 +549,7 @@ tests/test_addon.lua`.
 - `doink test <type>... [url]` (`all`, or the addon's type names, matched
   the same way) posts the addon's `/doink test` fixtures (`cmd/doink/
   testevents.go`; keep them in step with each notifier's `Test()`) as
-  `Flano Wren-DOINK` to the given URL, else `webhook_url`, else the
+  `Flano Wren` (realm `DOINK`) to the given URL, else `webhook_url`, else the
   in-game `*` webhook. Wowhead-enriched, `--dry-run` aware, never touches
   `state.json`. For checking embeds without logging in.
 - **Two modes.** Console: everywhere, and on Windows with `--once`,
@@ -921,6 +935,10 @@ fixture included; that's a stand-in for the real name, by decision.)
   neither file is a realtime transport; the pixel bridge is. The combat log
   header reads `COMBAT_LOG_VERSION,22,...,BUILD_VERSION,1.60.1,PROJECT_ID,18`
   (Forever's project id is 18). Retest the flush timing at launch.
+- [x] **`GetRealmName()` returns `""` on Forever since the 2026-11-20
+  hotfix** (issue #11; other addons report the same: jkc-be/goldbook#137,
+  Jordanburch101/road-to-sixty#162). It used to return e.g. `CAMWOW US2
+  Realm 6 PvP`. Hence full-name keys since v0.20.0.
 - [x] **Surnames.** `UnitName("player")` and `UnitFullName("player")` both
   return `"Flano", "Wren"` (surname where other clients put the realm);
   `GetUnitName("player", true)` returns `"Flano Wren"`. Related APIs exist

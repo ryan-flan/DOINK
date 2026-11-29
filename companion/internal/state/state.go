@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 )
 
@@ -245,6 +246,54 @@ func (s *State) Rename(old, key string) bool {
 	delete(s.chars, old)
 	s.save()
 	return true
+}
+
+// Adopt gives key the history of the entries whose keys start with prefix,
+// if key has none yet: Forever keys lost their realm in v0.20.0 ("Flano
+// Wren-Some Realm" and, since the realm went blank, "Flano Wren-" became
+// "Flano Wren"). The entry under prefer wins if there is one (the old key
+// of the events being posted), else the one that has seen the highest seq,
+// so nothing already posted is posted again; the others are dropped.
+// Returns the key it took the history from.
+func (s *State) Adopt(key, prefer, prefix string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, taken := s.chars[key]; taken {
+		return "", false
+	}
+	var from []string
+	for k := range s.chars {
+		if k != key && strings.HasPrefix(k, prefix) {
+			from = append(from, k)
+		}
+	}
+	if len(from) == 0 {
+		return "", false
+	}
+	sort.Strings(from) // deterministic on ties
+	best := from[0]
+	for _, k := range from[1:] {
+		if seen(s.chars[k]) > seen(s.chars[best]) {
+			best = k
+		}
+	}
+	if _, ok := s.chars[prefer]; ok && strings.HasPrefix(prefer, prefix) {
+		best = prefer
+	}
+	s.chars[key] = s.chars[best]
+	for _, k := range from {
+		delete(s.chars, k)
+	}
+	s.save()
+	return best, true
+}
+
+// seen is the highest seq an entry knows of.
+func seen(e *entry) int {
+	if e.FileSeen != nil && *e.FileSeen > e.LastSeen {
+		return *e.FileSeen
+	}
+	return e.LastSeen
 }
 
 // save writes the file (caller holds mu). Write-then-rename, so a crash

@@ -180,7 +180,7 @@ func TestSurnameInTitleAndFooter(t *testing.T) {
 	if e["title"] != "Flano Wren reached level 10" {
 		t.Errorf("title %q", e["title"])
 	}
-	if !reflect.DeepEqual(e["footer"], map[string]any{"text": "Flano Wren-R"}) {
+	if !reflect.DeepEqual(e["footer"], map[string]any{"text": "Flano Wren"}) {
 		t.Errorf("footer %v", e["footer"])
 	}
 }

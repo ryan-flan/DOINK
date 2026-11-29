@@ -207,6 +207,43 @@ func TestForgetAndRename(t *testing.T) {
 	}
 }
 
+func TestAdopt(t *testing.T) {
+	s, path := fresh(t)
+	s.MarkPosted("Flano Wren-Old Realm", 26, 0)
+	s.MarkFile("Flano Wren-Old Realm", 26)
+	s.MarkPosted("Flano Wren-", 3, 0)
+	s.MarkPosted("Flano Wrenna-X", 9, 0) // another character
+	from, ok := s.Adopt("Flano Wren", "Flano Wren-Gone", "Flano Wren-")
+	if !ok || from != "Flano Wren-Old Realm" {
+		t.Fatalf("from %q ok %v", from, ok)
+	}
+	s = reload(t, path)
+	if last, _ := s.LastSeen("Flano Wren"); last != 26 {
+		t.Errorf("adopted last_seen %d, want the highest", last)
+	}
+	for _, k := range []string{"Flano Wren-Old Realm", "Flano Wren-"} {
+		if _, ok := s.LastSeen(k); ok {
+			t.Errorf("%q still there", k)
+		}
+	}
+	if last, _ := s.LastSeen("Flano Wrenna-X"); last != 9 {
+		t.Error("another character's history was touched")
+	}
+	if _, ok := s.Adopt("Flano Wren", "", "Flano Wren-"); ok {
+		t.Error("adopted onto a key that has history")
+	}
+
+	// The entry the events came from wins over a higher one.
+	s.MarkPosted("Alt Ash-R", 40, 0)
+	s.MarkPosted("Alt Ash-", 3, 0)
+	if from, _ := s.Adopt("Alt Ash", "Alt Ash-", "Alt Ash-"); from != "Alt Ash-" {
+		t.Errorf("from %q", from)
+	}
+	if _, ok := s.Adopt("Nobody", "Nobody-", "Nobody-"); ok {
+		t.Error("adopted from nothing")
+	}
+}
+
 func TestNoPersistNeverWrites(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	s, err := Load(path, false)

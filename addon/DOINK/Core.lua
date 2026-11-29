@@ -128,7 +128,7 @@ local function InitDB()
   local db = DOINKDB
   db.version = db.version or DB_VERSION
   db.chars = db.chars or {}
-  db.webhooks = db.webhooks or {} -- ["*"] = account-wide, ["Name-Realm"] = per char
+  db.webhooks = db.webhooks or {} -- ["*"] = account-wide, [char key] = per char
   -- Realtime (screenshot transport) is opt-in; see Transports/Screenshot.lua.
   db.realtime = db.realtime or { enabled = false }
   -- v0.17.0: let the companion attach each screenshot to the Discord post.
@@ -158,6 +158,67 @@ local function MigrateToSurname(name, surname, realm, key)
   ns.db.webhooks[key] = ns.db.webhooks[key] or ns.db.webhooks[oldKey]
   ns.db.webhooks[oldKey] = nil
   ns:Print("moved saved data from %s to %s", oldKey, key)
+end
+
+-- Since v0.20.0 a character with a surname (Forever) is keyed by its full
+-- name alone: the 2026-11-20 hotfix made GetRealmName() return "", which
+-- turned "Flano Wren-Some Realm" into "Flano Wren-" and left every
+-- character with a fresh, all-off entry. Fold those entries into the new
+-- key: the one with a realm ("old") and the blank-realm one created since
+-- the hotfix, which may hold settings the player re-ticked. Two old
+-- entries with different realms can't be told apart, so leave them.
+local function MergeEntries(old, blank)
+  if not (old and blank) then return old or blank end
+  -- The blank entry's queue is the live one: a running companion has been
+  -- posting it since the hotfix (and picks the same entry, see runner's
+  -- newestEntry). The old queue was posted long ago. seq continues above
+  -- both, so no new event reuses a number either of them had.
+  local merged = { seq = math.max(blank.seq or 0, old.seq or 0), events = blank.events, optIn = true,
+    config = blank.config or {}, kills = blank.kills or {} }
+  for eventType, options in pairs(old.config or {}) do
+    local mine = merged.config[eventType]
+    if type(mine) ~= "table" or type(options) ~= "table" then
+      if mine == nil then merged.config[eventType] = options end
+    else
+      for k, v in pairs(options) do
+        if mine[k] == nil then mine[k] = v end
+      end
+    end
+  end
+  for id, ts in pairs(old.kills or {}) do
+    local mine = merged.kills[id]
+    if mine == nil or ts < mine then merged.kills[id] = ts end
+  end
+  return merged
+end
+
+local function MigrateToFullName(fullName, key)
+  if ns.db.chars[key] then return end
+  local prefix = fullName .. "-"
+  local blankKey, oldKeys = nil, {}
+  for k in pairs(ns.db.chars) do
+    if k == prefix then
+      blankKey = k
+    elseif k:sub(1, #prefix) == prefix then
+      oldKeys[#oldKeys + 1] = k
+    end
+  end
+  if #oldKeys > 1 then
+    table.sort(oldKeys)
+    ns:Print("|cffff6060saved data for %s exists under several realms (%s); nothing moved.|r",
+      fullName, table.concat(oldKeys, ", "))
+    return
+  end
+  local oldKey = oldKeys[1]
+  if not (oldKey or blankKey) then return end
+
+  local chars, hooks = ns.db.chars, ns.db.webhooks
+  chars[key] = MergeEntries(oldKey and chars[oldKey], blankKey and chars[blankKey])
+  hooks[key] = hooks[key] or (blankKey and hooks[blankKey]) or (oldKey and hooks[oldKey])
+  for _, k in ipairs({ oldKey or false, blankKey or false }) do
+    if k then chars[k], hooks[k] = nil, nil end
+  end
+  ns:Print("moved saved data from %s to %s", oldKey or blankKey, key)
 end
 
 -- v0.18.0 made everything off by default. A character that already existed
@@ -192,10 +253,15 @@ local function InitChar()
   local name, surname = UnitName("player")
   if surname == "" then surname = nil end
   local fullName = surname and (name .. " " .. surname) or name
-  local realm = GetRealmName()
-  local key = fullName .. "-" .. realm -- Forever only guarantees full names are unique
+  local realm = GetRealmName() or ""
+  -- Forever: the full name is unique and the realm isn't reliable (blank
+  -- since the 2026-11-20 hotfix), so key by full name alone.
+  local key = surname and fullName or (name .. "-" .. realm)
 
-  if surname then MigrateToSurname(name, surname, realm, key) end
+  if surname then
+    MigrateToSurname(name, surname, realm, fullName .. "-" .. realm)
+    MigrateToFullName(fullName, key)
+  end
 
   local isNew = ns.db.chars[key] == nil
   local char = ns.db.chars[key] or {}

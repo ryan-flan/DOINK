@@ -27,7 +27,10 @@ README under
 Things to allow for in a receiver:
 
 - **Duplicates.** An event can arrive more than once. Identify it by
-  `char`, `surname`, `realm` and `seq` together.
+  the character and `seq` together: `char` + `surname` when there is a
+  surname (Forever), else `char` + `realm`. Don't use the realm for
+  Forever characters: it has been empty since the 2026-11-20 hotfix and
+  may come back.
 - **Gaps.** Not every `seq` arrives: only the newest 10 events
   (`max_backlog`) of a character the companion sees for the first time
   are sent, and next to a Discord webhook forwarding is best effort.
@@ -70,7 +73,7 @@ shape depends on `type`.
 | `ts` | integer | always | When the event happened: Unix time in seconds, from the game client's clock. |
 | `char` | string | always | The character's first name. |
 | `surname` | string | when the character has one | The character's surname. Only the full name (`char` + space + `surname`) is unique on a realm. |
-| `realm` | string | always | The realm's name as the game shows it. It can contain spaces. |
+| `realm` | string | always | The realm's name as the game shows it. It can contain spaces. Empty (`""`) on Forever since the 2026-11-20 hotfix. |
 | `class` | string | always | The class in capitals, the same in every language: `WARRIOR`, `PALADIN`, `HUNTER`, `ROGUE`, `PRIEST`, `SHAMAN`, `MAGE`, `WARLOCK`, `DRUID`. |
 | `level` | integer | always | The character's level when the event happened. On a `level_up` it is the new level. |
 | `played` | integer | only with `/doink played on` | Total time played on this character, in seconds. Missing until the game has answered the addon's request, so the first event after turning it on may not have it. |

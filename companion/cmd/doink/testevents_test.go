@@ -32,7 +32,7 @@ func TestTestEventNames(t *testing.T) {
 	var types []string
 	for _, e := range events {
 		types = append(types, e.Type)
-		if !e.Test || e.Key() != "Flano Wren-DOINK" || !e.HasTS {
+		if !e.Test || e.Key() != "Flano Wren" || !e.HasTS {
 			t.Errorf("event %+v", e)
 		}
 	}

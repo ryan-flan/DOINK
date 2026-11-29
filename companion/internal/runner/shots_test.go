@@ -152,6 +152,21 @@ func TestShotAlreadyPostedIsDeleted(t *testing.T) {
 	}
 }
 
+func TestShotCarriesOverRealmKeyHistory(t *testing.T) {
+	sf := newShotFixture(t)
+	s := sf.state()
+	s.MarkPosted("Flano Wren-Old Realm", 26, 0)
+	payload := `{"char":"Flano","surname":"Wren","class":"MAGE","data":{"level":20},"realm":"","seq":26,"ts":1790870764,"type":"level_up"}`
+	path := sf.write("WoWScrnShot_110226_230648.jpg", pngOf(t, payload, 0))
+	sf.scan(s)
+	if len(sf.sender.sent) != 0 || exists(path) {
+		t.Errorf("sent %d, exists %v: seq 26 was posted under the old key", len(sf.sender.sent), exists(path))
+	}
+	if lastSeen(s, "Flano Wren") != 26 {
+		t.Errorf("last seen %d", lastSeen(s, "Flano Wren"))
+	}
+}
+
 func TestShotPostFailureKeepsTheFile(t *testing.T) {
 	sf := newShotFixture(t)
 	sf.sender.fail = true

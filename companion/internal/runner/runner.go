@@ -58,15 +58,86 @@ type Deps struct {
 }
 
 // WebhookFor picks a character's webhook: its own in-game one, else the
-// account-wide in-game one, else config.toml's.
+// account-wide in-game one, else config.toml's. An addon older than v0.20.0
+// still stores a Forever character's own webhook under "Name Surname-Realm":
+// if exactly one such key exists, it is this character's.
 func WebhookFor(key string, gameHooks map[string]string, cfg *config.Config) string {
 	if url := gameHooks[key]; url != "" {
 		return url
+	}
+	var old string
+	for k, url := range gameHooks {
+		if url != "" && strings.HasPrefix(k, key+"-") {
+			if old != "" {
+				old = ""
+				break
+			}
+			old = url
+		}
+	}
+	if old != "" {
+		return old
 	}
 	if url := gameHooks["*"]; url != "" {
 		return url
 	}
 	return cfg.WebhookURL
+}
+
+// carryOver moves posting history saved under an older key for e's
+// character to its current key: the pre-surname key (v0.2.0), and on
+// Forever the realm keys used before v0.20.0. Without it the character
+// looks new and up to max_backlog old events post again.
+func carryOver(d Deps, e savedvars.Event) {
+	key := e.Key()
+	if legacy := e.LegacyKey(); legacy != key && d.State.Rename(legacy, key) {
+		d.Log.Info(fmt.Sprintf("%s: carried over posting history from %s", key, legacy))
+	}
+	if e.Surname == "" {
+		return
+	}
+	if from, ok := d.State.Adopt(key, key+"-"+e.Realm, key+"-"); ok {
+		d.Log.Info(fmt.Sprintf("%s: carried over posting history from %s", key, from))
+	}
+}
+
+// newestEntry keeps the events of the character's most recently written
+// entry when the file has several. An addon older than v0.20.0 on Forever
+// may hold "Flano Wren-Some Realm" and "Flano Wren-" (realm blank since
+// the 2026-11-20 hotfix), each with its own seq counter; both are "Flano
+// Wren" now, and only the one still being written is current.
+func newestEntry(d Deps, key string, events []savedvars.Event) []savedvars.Event {
+	type mark struct {
+		ts  int64
+		seq int
+	}
+	newest := map[int]mark{}
+	for _, e := range events {
+		m := newest[e.Block]
+		if e.HasTS && e.TS > m.ts {
+			m.ts = e.TS
+		}
+		m.seq = max(m.seq, e.Seq)
+		newest[e.Block] = m
+	}
+	if len(newest) < 2 {
+		return events
+	}
+	best, first := 0, true
+	for b, m := range newest {
+		bm := newest[best]
+		if first || m.ts > bm.ts || (m.ts == bm.ts && (m.seq > bm.seq || (m.seq == bm.seq && b > best))) {
+			best, first = b, false
+		}
+	}
+	var kept []savedvars.Event
+	for _, e := range events {
+		if e.Block == best {
+			kept = append(kept, e)
+		}
+	}
+	d.Log.Warn(fmt.Sprintf("%s: saved under %d entries; using the newest. Update the addon to merge them.", key, len(newest)))
+	return kept
 }
 
 // item is Wowhead's details for a loot or mount event with an integer
@@ -203,13 +274,10 @@ func Process(d Deps, path string) error {
 
 	var result error
 	for _, key := range keys {
-		events := byChar[key]
+		events := newestEntry(d, key, byChar[key])
 		sort.SliceStable(events, func(i, j int) bool { return events[i].Seq < events[j].Seq })
 		newest := events[len(events)-1].Seq
-		legacy := events[len(events)-1].LegacyKey()
-		if legacy != key && d.State.Rename(legacy, key) {
-			d.Log.Info(fmt.Sprintf("%s: carried over posting history from %s", key, legacy))
-		}
+		carryOver(d, events[len(events)-1])
 		_, haveLast := d.State.LastSeen(key)
 
 		// A wipe shows as the file going backwards. Compare with what the
