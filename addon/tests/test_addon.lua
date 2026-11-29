@@ -1577,6 +1577,20 @@ test("realm: a realm-keyed entry moves to the full-name key", function()
   eq(ns.player.key, NEW_KEY, "back to the suite's character")
 end)
 
+test("login: a hint when every event is off, none otherwise", function()
+  local key = ns.player.key
+  local config = ns.db.chars[key].config
+  assert(not login():find("every event is off", 1, true), "hint with things on")
+  local all = { announce = { channel = "off" } }
+  for _, notifier in pairs(ns.Notifiers) do all[notifier.type] = { enabled = false } end
+  ns.db.chars[key].config = all
+  local out = login()
+  assert(out:find("every event is off for this character; /doink config to choose.", 1, true), out)
+  all.quest.enabled = true
+  assert(not login():find("every event is off", 1, true), "hint with one type on")
+  ns.db.chars[key].config = config
+end)
+
 ------------------------------------------------------------------ time played
 
 -- Runs last: once the total is known it stays known for the session.

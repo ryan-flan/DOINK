@@ -475,6 +475,15 @@ frame:SetScript("OnEvent", function(self, event, ...)
       xpcall(ns.Options.Register, geterrorhandler())
     end
     ns:Played() -- if the option is on: ask at login, before the first event
+    -- Everything is off for a new character (v0.18). Say so, so a reset
+    -- (like the 2026-11-20 realm-name hotfix's) is never silent.
+    local anyOn = ns:GetOption("announce", "channel") ~= "off"
+    for _, notifier in pairs(ns.Notifiers) do
+      anyOn = anyOn or ns:GetOption(notifier.type, "enabled") == true
+    end
+    if not anyOn then
+      ns:Print("every event is off for this character; /doink config to choose.")
+    end
   elseif event == "TIME_PLAYED_MSG" then
     OnTimePlayed(...)
   else
