@@ -183,7 +183,10 @@ Rules:
 - `loot.vendor_value` is the whole stack (`sellPrice * qty`), in copper.
 - `death.killer` comes from the client's death recap
   (`DeathRecap_GetEvents()`, present in Forever): the attacker of the newest
-  hit. For an environmental death `killer` is `null` and
+  hit that isn't the player (the recap sometimes credits the newest hit to
+  the player, issue #12, cause unknown; `/doink debug` prints the whole
+  recap at each death; `null` if every hit is the player's). For an
+  environmental death `killer` is `null` and
   `death.environment` holds the recap's `environmentalType` upper-cased
   (`FALLING`, `DROWNING`, `FATIGUE`, `FIRE`, `LAVA`, `SLIME`); both chat
   and Discord word those themselves ("Forgot I couldn't fly."). Both `null`

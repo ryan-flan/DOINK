@@ -455,6 +455,39 @@ test("death: killer is the newest death recap hit", function()
   die()
   assert(has('"killer":null') and has('"environment":"FALLING"'), last())
 
+  -- Issue #12: the newest hit credited to the player. Name the newest
+  -- attacker that isn't, whichever way the player's name is written.
+  for _, self in ipairs({ "Flano", "Flano Wren", "Flano Wren-Some Realm" }) do
+    recap = { { sourceName = "Syndicate Watchman", timestamp = 5 },
+              { sourceName = self, spellName = "Backstab", timestamp = 6 } }
+    die()
+    assert(has('"killer":"Syndicate Watchman"'), self .. ": " .. last())
+  end
+  -- Only the player in the recap: no killer, and no 0.5 s wait for one.
+  recap = { { sourceName = "Flano Wren" } }
+  local before = count()
+  timers = {}
+  die()
+  eq(count(), before + 1, "emitted at once"); eq(#timers, 0, "no retry")
+  assert(has('"killer":null') and has('"environment":null'), last())
+  -- Without timestamps the last listed is the newest.
+  recap = { { sourceName = "Kobold Vermin" }, { sourceName = "Hogger" }, { sourceName = "Flano" } }
+  die()
+  assert(has('"killer":"Hogger"'), last())
+
+  -- /doink debug prints the recap, newest first.
+  DOINKDB.debug = true
+  printed = {}
+  recap = { { sourceName = "Hogger", spellName = "Bite", amount = 40, timestamp = 7 },
+            { sourceName = "Flano Wren", timestamp = 8 } }
+  die()
+  DOINKDB.debug = false
+  local out = table.concat(printed, "\n")
+  assert(out:find("death recap: 2 entries, newest first", 1, true), out)
+  assert(out:find("1. #2 ts=8 source=Flano Wren spell=nil amount=nil env=nil", 1, true), out)
+  assert(out:find("2. #1 ts=7 source=Hogger spell=Bite amount=40 env=nil", 1, true), out)
+  assert(has('"killer":"Hogger"'), last())
+
   -- Recap empty at PLAYER_DEAD, filled shortly after: one 0.5 s retry.
   recap = {}
   local n = count()

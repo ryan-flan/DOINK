@@ -175,7 +175,7 @@ not seen, because the game hides chat from addons until the fight ends.
 |---|---|---|
 | `zone` | string | The zone the character died in. |
 | `subzone` | string or `null` | The area within the zone. `null` where the game names none. |
-| `killer` | string or `null` | Who landed the last hit: a creature's or a player's name. `null` for an environmental death, or when the game gave no cause. |
+| `killer` | string or `null` | Who landed the last hit: a creature's or a player's name, never the dead character's own (when the game credits a hit to them, the newest other attacker is named). `null` for an environmental death, or when the game gave no cause. |
 | `environment` | string or `null` | For an environmental death, its kind in capitals: `FALLING`, `DROWNING`, `FATIGUE`, `FIRE`, `LAVA` or `SLIME`. The value comes from the game, so allow for others. `null` otherwise. |
 
 At most one of `killer` and `environment` is set. Both are `null` when
