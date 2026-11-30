@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -365,10 +366,127 @@ func battleground(name string, d data) Embed {
 	if bg == "" {
 		bg = "a battleground"
 	}
+	var e Embed
 	if d.truthy("won") {
-		return Embed{"title": name + " won " + bg, "description": "Victory in " + bg + "."}
+		e = Embed{"title": name + " won " + bg, "description": "Victory in " + bg + "."}
+	} else {
+		e = Embed{"title": name + " lost " + bg, "description": "Defeat in " + bg + "."}
 	}
-	return Embed{"title": name + " lost " + bg, "description": "Defeat in " + bg + "."}
+	if lines := scoreLines(d); len(lines) > 0 {
+		e["description"] = e["description"].(string) + "\n" + strings.Join(lines, "\n")
+	}
+	return e
+}
+
+// scoreLines: the character's end-of-match scoreboard row, when the addon
+// could read it. "6 killing blows · 31 honorable kills · 2 deaths · 412
+// honor · 48,210 damage · 2,104 healing", then where they rank among the
+// players on their own side, best first: "Team rank: 🥇 killing blows · 🥈
+// damage · #3 honor · #7 healing". Honor and healing are left out, count
+// and rank, when there was none.
+func scoreLines(d data) []string {
+	raw, ok := d["score"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	s := data(raw)
+	type stat struct{ key, one, many string }
+	stats := []stat{
+		{"killing_blows", "killing blow", "killing blows"},
+		{"honorable_kills", "honorable kill", "honorable kills"},
+		{"deaths", "death", "deaths"},
+		{"honor", "honor", "honor"},
+		{"damage", "damage", "damage"},
+		{"healing", "healing", "healing"},
+	}
+	optional := map[string]bool{"honor": true, "healing": true}
+	shown := map[string]bool{}
+	var counts []string
+	for _, st := range stats {
+		if !s.isInt(st.key) {
+			continue
+		}
+		n, _ := s.num(st.key)
+		if n < 0 || (optional[st.key] && n == 0) {
+			continue
+		}
+		word := st.many
+		if n == 1 {
+			word = st.one
+		}
+		counts = append(counts, thousands(int64(n))+" "+word)
+		shown[st.key] = true
+	}
+	if len(counts) == 0 {
+		return nil
+	}
+	lines := []string{strings.Join(counts, " · ")}
+
+	team, _ := s.num("team")
+	rank, _ := raw["rank"].(map[string]any)
+	if team < 2 || rank == nil {
+		return lines
+	}
+	type place struct {
+		name string
+		at   int
+	}
+	var places []place
+	for _, st := range []stat{
+		{"killing_blows", "", "killing blows"}, {"damage", "", "damage"},
+		{"honor", "", "honor"}, {"healing", "", "healing"},
+	} {
+		r, ok := data(rank).num(st.key)
+		if !shown[st.key] || !ok || r < 1 || r > team || r != math.Trunc(r) {
+			continue
+		}
+		places = append(places, place{st.many, int(r)})
+	}
+	if len(places) == 0 {
+		return lines
+	}
+	sort.SliceStable(places, func(i, j int) bool { return places[i].at < places[j].at })
+	medals := map[int]string{1: "🥇", 2: "🥈", 3: "🥉"}
+	parts := make([]string, len(places))
+	for i, p := range places {
+		mark, ok := medals[p.at]
+		if !ok {
+			mark = fmt.Sprintf("#%d", p.at)
+		}
+		parts[i] = mark + " " + p.name
+	}
+	return append(lines, "Team rank: "+strings.Join(parts, " · "))
+}
+
+// pvpKill: "Flano Wren killed Grakkor", with what the client knew of the
+// victim ("Level 24 Orc Shaman") and where.
+func pvpKill(name string, d data) Embed {
+	victim := d.str("victim")
+	if victim == "" {
+		victim = "a player"
+	}
+	where := d.str("zone")
+	if where == "" {
+		where = "somewhere"
+	}
+	if sub := d.str("subzone"); sub != "" {
+		where = sub + ", " + where
+	}
+	var who []string
+	if level, ok := d.num("level"); ok {
+		who = append(who, "Level "+number(level))
+	}
+	if race := d.str("race"); race != "" {
+		who = append(who, race)
+	}
+	if class := d.str("class"); class != "" {
+		who = append(who, strings.ToUpper(class[:1])+strings.ToLower(class[1:]))
+	}
+	description := "in " + where
+	if len(who) > 0 {
+		description = strings.Join(who, " ") + ", " + description
+	}
+	return Embed{"title": name + " killed " + victim, "description": description}
 }
 
 func skillUp(name string, d data) Embed {
@@ -405,6 +523,15 @@ func generic(name, kind string, d data) Embed {
 	return Embed{"title": name + ": " + kind, "description": "```json\n" + body + "\n```"}
 }
 
+// recordOnly are the event types that exist only for tools reading
+// forward_url (logins and logouts): the addon never sends them as a
+// realtime screenshot, and they are never posted to Discord.
+var recordOnly = map[string]bool{"session": true}
+
+// RecordOnly reports whether events of this type are never posted to
+// Discord, only forwarded.
+func RecordOnly(eventType string) bool { return recordOnly[eventType] }
+
 // BuildEmbed turns one event into an embed. item is Wowhead's details for a
 // loot or mount event, when the lookup is on and succeeded; other types
 // ignore it.
@@ -434,6 +561,8 @@ func BuildEmbed(e savedvars.Event, item *wowhead.Item) Embed {
 		embed = duel(name, d)
 	case "battleground":
 		embed = battleground(name, d)
+	case "pvp_kill":
+		embed = pvpKill(name, d)
 	default:
 		embed = generic(name, e.Type, d)
 	}

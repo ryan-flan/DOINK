@@ -354,6 +354,19 @@ func TestDuel(t *testing.T) {
 	}
 }
 
+func TestPvpKill(t *testing.T) {
+	e := BuildEmbed(event("pvp_kill", map[string]any{"victim": "Grakkor", "class": "SHAMAN", "race": "Orc",
+		"level": 24.0, "zone": "Westfall", "subzone": "Moonbrook"}), nil)
+	if e["title"] != "Flano killed Grakkor" || e["description"] != "Level 24 Orc Shaman, in Moonbrook, Westfall" {
+		t.Errorf("known: %q / %q", e["title"], e["description"])
+	}
+	e = BuildEmbed(event("pvp_kill", map[string]any{"victim": nil, "class": nil, "race": nil,
+		"level": nil, "zone": "Westfall", "subzone": nil}), nil)
+	if e["title"] != "Flano killed a player" || e["description"] != "in Westfall" {
+		t.Errorf("unknown: %q / %q", e["title"], e["description"])
+	}
+}
+
 func TestBattleground(t *testing.T) {
 	e := BuildEmbed(event("battleground", map[string]any{"name": "Warsong Gulch", "won": true}), nil)
 	if e["title"] != "Flano won Warsong Gulch" || e["description"] != "Victory in Warsong Gulch." {
@@ -365,6 +378,45 @@ func TestBattleground(t *testing.T) {
 	}
 	if e["color"] != 0xC79C6E {
 		t.Errorf("color %x", e["color"])
+	}
+}
+
+func TestBattlegroundScore(t *testing.T) {
+	score := map[string]any{"killing_blows": 6.0, "honorable_kills": 31.0, "deaths": 1.0, "honor": 412.0,
+		"damage": 48210.0, "healing": 2104.0, "team": 10.0,
+		"rank": map[string]any{"damage": 2.0, "healing": 7.0, "honor": 3.0, "killing_blows": 1.0}}
+	e := BuildEmbed(event("battleground", map[string]any{"name": "Warsong Gulch", "won": true, "score": score}), nil)
+	want := "Victory in Warsong Gulch.\n" +
+		"6 killing blows · 31 honorable kills · 1 death · 412 honor · 48,210 damage · 2,104 healing\n" +
+		"Team rank: 🥇 killing blows · 🥈 damage · 🥉 honor · #7 healing"
+	if e["description"] != want {
+		t.Errorf("score:\n got %q\nwant %q", e["description"], want)
+	}
+
+	// No honor and no healing: neither counted nor ranked. Best rank first.
+	score = map[string]any{"killing_blows": 2.0, "honorable_kills": 5.0, "deaths": 3.0, "honor": 0.0,
+		"damage": 1000.0, "healing": 0.0, "team": 8.0,
+		"rank": map[string]any{"damage": 5.0, "healing": 8.0, "honor": 1.0, "killing_blows": 4.0}}
+	e = BuildEmbed(event("battleground", map[string]any{"name": "Arathi Basin", "won": false, "score": score}), nil)
+	want = "Defeat in Arathi Basin.\n2 killing blows · 5 honorable kills · 3 deaths · 1,000 damage\n" +
+		"Team rank: #4 killing blows · #5 damage"
+	if e["description"] != want {
+		t.Errorf("no honor or healing:\n got %q\nwant %q", e["description"], want)
+	}
+
+	// No team (a teammate's row was hidden): just the counts.
+	score = map[string]any{"killing_blows": 0.0, "honorable_kills": 3.0, "deaths": 2.0, "honor": 0.0,
+		"damage": 900.0, "healing": 0.0, "team": nil, "rank": nil}
+	e = BuildEmbed(event("battleground", map[string]any{"name": "Arathi Basin", "won": false, "score": score}), nil)
+	want = "Defeat in Arathi Basin.\n0 killing blows · 3 honorable kills · 2 deaths · 900 damage"
+	if e["description"] != want {
+		t.Errorf("no ranks:\n got %q\nwant %q", e["description"], want)
+	}
+
+	// A malformed score is left out, not half-shown.
+	e = BuildEmbed(event("battleground", map[string]any{"name": "Arathi Basin", "won": true, "score": "6"}), nil)
+	if e["description"] != "Victory in Arathi Basin." {
+		t.Errorf("bad score: %q", e["description"])
 	}
 }
 
