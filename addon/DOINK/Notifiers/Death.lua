@@ -2,10 +2,16 @@ local ADDON, ns = ...
 
 -- PLAYER_DEAD doesn't say what killed you, and the combat log is protected
 -- in the Forever client (see CLAUDE.md beta facts). What Forever does have is
--- retail's death recap: DeathRecap_GetEvents() returns the last hits before
--- a death, each with the attacker's name (verified 2026-10-02: ten
--- "Clattering Scorpid" entries after a real death). Environmental deaths
--- (falling, drowning, lava...) carry environmentalType instead of a source.
+-- retail's death recap: C_DeathRecap.GetRecapEvents() returns the last hits
+-- before a death, each with the attacker's name (verified 2026-10-02 through
+-- the DeathRecap_GetEvents alias: ten "Clattering Scorpid" entries after a
+-- real death). Environmental deaths (falling, drowning, lava...) carry
+-- environmentalType instead of a source.
+--
+-- DeathRecap_HasEvents / DeathRecap_GetEvents are aliases the client only
+-- defines while the loadDeprecationFallbacks CVar is on (Forever 1.60.1 UI
+-- source, Blizzard_DeprecatedCombatLog/Deprecated_CombatLog.lua), so the
+-- C_DeathRecap functions come first and the aliases are the fallback.
 
 local RECAP_RETRY = 0.5 -- seconds; one retry if the recap is still empty at PLAYER_DEAD
 -- A hunter's saved file (2026-10-03) held two deaths one second apart with
@@ -19,6 +25,16 @@ local retryPending = false
 local function Location()
   local subzone = GetSubZoneText()
   return GetZoneText(), subzone ~= "" and subzone or ns.Json.null
+end
+
+local function RecapAPI()
+  local api = C_DeathRecap
+  if api and api.HasRecapEvents and api.GetRecapEvents then
+    return api.HasRecapEvents, api.GetRecapEvents
+  end
+  if DeathRecap_HasEvents and DeathRecap_GetEvents then
+    return DeathRecap_HasEvents, DeathRecap_GetEvents
+  end
 end
 
 local function Show(v)
@@ -48,26 +64,33 @@ local function IsPlayer(source)
 end
 
 -- The recap's entries, newest first: by timestamp when the client stamps
--- them, otherwise in reverse list order. Returns killer, environment,
--- found. environment is the newest entry's environmentalType upper-cased
+-- them, otherwise in list order, since Blizzard's own recap marks entry 1
+-- as the hit that caused the death (`causedDeath = i == 1` in
+-- Blizzard_DeathRecap.lua). Returns killer, environment, found.
+-- environment is the newest entry's environmentalType upper-cased
 -- (FALLING, DROWNING, FATIGUE, FIRE, LAVA, SLIME), so chat and Discord
 -- can word those deaths themselves. killer is the newest attacker that
 -- isn't the player (nil if every hit was credited to the player). found
 -- is false while the recap is empty.
 local function Cause()
-  if not (DeathRecap_HasEvents and DeathRecap_GetEvents) then return nil end
-  if not DeathRecap_HasEvents() then return nil end
-  local events = DeathRecap_GetEvents()
+  local hasEvents, getEvents = RecapAPI()
+  if not hasEvents then return nil end
+  if not hasEvents() then return nil end
+  local events = getEvents()
   if type(events) ~= "table" or #events == 0 then return nil end
   local entries = {}
   for i, e in ipairs(events) do entries[i] = { i = i, e = e } end
   -- Secret values (a death during a boss encounter) can't be compared or
-  -- formatted: treat them as absent.
-  local function Plain(v) if not ns.IsSecret(v) then return v end end
+  -- formatted: treat them as absent. An explicit nil: tonumber() of no
+  -- value at all is an error, which lost the whole death.
+  local function Plain(v)
+    if ns.IsSecret(v) then return nil end
+    return v
+  end
   table.sort(entries, function(a, b)
     local ta, tb = tonumber(Plain(a.e.timestamp)) or 0, tonumber(Plain(b.e.timestamp)) or 0
     if ta ~= tb then return ta > tb end
-    return a.i > b.i
+    return a.i < b.i
   end)
   if DOINKDB.debug then pcall(DumpRecap, entries) end
 
@@ -106,7 +129,7 @@ ns.Notifiers.Death = {
       return
     end
     local killer, environment, found = Cause()
-    if found or not (DeathRecap_HasEvents and C_Timer) then
+    if found or not (RecapAPI() and C_Timer) then
       return EmitDeath(killer, environment)
     end
     -- The recap may land a moment after PLAYER_DEAD; give it one chance.
