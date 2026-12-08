@@ -348,7 +348,167 @@ function ns:SetPlayed(on)
   self:Played() -- on: ask now, so the next event has it
 end
 
+------------------------------------------------------------------ group
+
+-- "WARRIOR" -> "Warrior"
+local function TitleCase(word)
+  return word:sub(1, 1):upper() .. word:sub(2):lower()
+end
+
+-- Party members other than you, as "Name Surname (Class Level)", from
+-- party1-party4. nil when you're alone, in a raid, or when the client hides
+-- any of it (secret values). Under the 12.0 secret rules a party or raid
+-- member's name and class aren't secret (SecretWhenUnitIdentityRestricted:
+-- "when the unit isn't player-controlled or in the party/raid", Forever
+-- 1.60.1 API docs), but every value is still checked: one secret value
+-- would take table.concat and the JSON encoder down.
+--
+-- Raids are left out on purpose: 39 names don't fit a realtime screenshot
+-- (1024 bytes per shot). The second value is the members' names alone, in
+-- the same order (for the battleground party below).
+function ns:PartyList()
+  if IsInRaid() then return nil end
+  local list, names = {}, {}
+  for i = 1, 4 do
+    local unit = "party" .. i
+    if UnitExists(unit) then
+      local name, second = UnitName(unit)
+      local _, classFile = UnitClass(unit)
+      local level = UnitLevel(unit)
+      if ns.IsSecret(name) or ns.IsSecret(second) or ns.IsSecret(classFile)
+          or ns.IsSecret(level) then
+        return nil
+      end
+      if type(name) == "string" then
+        local display = name .. (second and second ~= "" and (" " .. second) or "")
+        local class = type(classFile) == "string" and TitleCase(classFile) or "?"
+        list[#list + 1] = ("%s (%s %d)"):format(display, class, tonumber(level) or 0)
+        names[#names + 1] = name
+      end
+    end
+  end
+  if #list == 0 then return nil end
+  return list, names
+end
+
+-- In a battleground your party is part of the battleground's raid, so
+-- PartyList can't tell who you queued with. The party is remembered when a
+-- queue pops (UPDATE_BATTLEFIELD_STATUS with that battlefield at
+-- "confirm"), while you're still outside in it. Inside the battleground,
+-- `group` is that party, keeping only the members who are in the
+-- battleground's raid now (GetRaidRosterInfo, names without the realm).
+-- Left out when you queued alone, when the roster can't be read or a name
+-- is secret, and once you've left. At most 4 names, so it still fits a
+-- realtime screenshot.
+local queuedWith -- { list = { "Name Surname (Class Level)", ... }, names = { "Name", ... } }
+
+local function BaseName(name) return (name:gsub("%-.*$", "")) end
+
+-- The premade a battleground queue popped for (`premade`, with the party
+-- option): the group's leader as "Name Surname" and the group's size then,
+-- for a group of any size (a 40-player raid included; the party list above
+-- stops at a party). A premade enters the same match together, so two
+-- players with the same leader in the same battleground at the same time
+-- were in one match. nil alone, or when the leader can't be read.
+local premadeAt -- { leader = "Name Surname", size = n }
+
+local function FullName(unit)
+  local name, second = UnitName(unit)
+  if ns.IsSecret(name) or ns.IsSecret(second) or type(name) ~= "string" then return nil end
+  return name .. (type(second) == "string" and second ~= "" and (" " .. second) or "")
+end
+
+local function PremadeNow()
+  if not IsInGroup() or type(UnitIsGroupLeader) ~= "function" or type(GetNumGroupMembers) ~= "function" then
+    return nil
+  end
+  local ok, size = pcall(GetNumGroupMembers)
+  if not ok or ns.IsSecret(size) or type(size) ~= "number" or size < 2 then return nil end
+  local units = { "player" }
+  if IsInRaid() then
+    for i = 1, size do units[#units + 1] = "raid" .. i end
+  else
+    for i = 1, 4 do units[#units + 1] = "party" .. i end
+  end
+  for _, unit in ipairs(units) do
+    if UnitExists(unit) then
+      local got, leads = pcall(UnitIsGroupLeader, unit)
+      if got and not ns.IsSecret(leads) and leads then
+        local leader = FullName(unit)
+        return leader and { leader = leader, size = size } or nil
+      end
+    end
+  end
+  return nil
+end
+
+function ns:NoteBattlefieldStatus(index)
+  if type(GetBattlefieldStatus) ~= "function" or type(index) ~= "number" then return end
+  local ok, status = pcall(GetBattlefieldStatus, index)
+  if not ok or ns.IsSecret(status) then return end
+  local _, kind = IsInInstance()
+  if kind == "pvp" then return end -- another queue popping inside keeps this one's party
+  if status == "confirm" then
+    -- A raid outside (a raid queued together) isn't listed: too many names.
+    local list, names = self:PartyList()
+    queuedWith = list and { list = list, names = names } or nil
+    premadeAt = PremadeNow()
+  elseif status == "none" then
+    queuedWith, premadeAt = nil, nil
+  end
+end
+
+-- The premade the battleground was queued with (above), or nil: only with
+-- the party option on, and only inside the battleground.
+function ns:Premade()
+  local _, kind = IsInInstance()
+  if kind ~= "pvp" then
+    premadeAt = nil
+    return nil
+  end
+  if not self:GetOption("general", "group") then return nil end
+  return premadeAt
+end
+
+-- The remembered party members who are in this battleground's raid, or nil.
+function ns:BattlegroundParty()
+  local _, kind = IsInInstance()
+  if kind ~= "pvp" then
+    queuedWith = nil
+    return nil
+  end
+  if not queuedWith or type(GetRaidRosterInfo) ~= "function" or type(GetNumGroupMembers) ~= "function" then return nil end
+  local ok, count = pcall(GetNumGroupMembers)
+  if not ok or ns.IsSecret(count) or type(count) ~= "number" then return nil end
+  local here = {}
+  for i = 1, count do
+    local got, name = pcall(GetRaidRosterInfo, i)
+    if not got or ns.IsSecret(name) then return nil end
+    if type(name) == "string" then here[BaseName(name)] = true end
+  end
+  local list = {}
+  for i, name in ipairs(queuedWith.names) do
+    if here[BaseName(name)] then list[#list + 1] = queuedWith.list[i] end
+  end
+  if #list == 0 then return nil end
+  return list
+end
+
+-- The optional `group` field (general.group, off by default): who else was
+-- in your party when the event happened; in a battleground, who you queued
+-- with (above). Left out when the option is off, when you're alone or in a
+-- raid that isn't a battleground, or when the client hides a name.
+function ns:Group()
+  if not self:GetOption("general", "group") then return nil end
+  if IsInRaid() then return self:BattlegroundParty() end
+  return (self:PartyList())
+end
+
 ------------------------------------------------------------------ emit
+
+-- Types that are only recorded for tools reading forward_url: no realtime
+-- screenshot, no chat, and the companion doesn't post them to Discord.
+ns.RecordOnly = { session = true }
 
 -- Builds the envelope and hands the event to the transports.
 --
@@ -386,6 +546,8 @@ function ns:Emit(eventType, data, isTest, filtered)
     class = self.player.class,
     level = level,
     played = self:Played(), -- nil leaves the field out
+    group = self:Group(), -- nil leaves the field out
+    premade = self:Premade(), -- nil leaves the field out
     type = eventType,
     data = data or {},
   }
@@ -489,6 +651,8 @@ frame:SetScript("OnEvent", function(self, event, ...)
   else
     if event == "PLAYER_LEVEL_UP" then
       ns.knownLevel = ... -- before notifiers run, so their Emit sees it
+    elseif event == "UPDATE_BATTLEFIELD_STATUS" then
+      pcall(ns.NoteBattlefieldStatus, ns, ...) -- the party a queue popped for
     end
     Dispatch(event, ...)
   end
@@ -497,6 +661,7 @@ end)
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_LEVEL_UP") -- for ns.knownLevel, even if LevelUp is disabled
+pcall(frame.RegisterEvent, frame, "UPDATE_BATTLEFIELD_STATUS") -- the battleground party, even if Battleground is disabled
 
 ------------------------------------------------------------------ slash commands
 
@@ -541,6 +706,7 @@ local HELP = {
   "/doink announce test - whisper yourself a sample of every announcement",
   "/doink webhook [here] <url>|clear - Discord webhook (here = this character only)",
   "/doink played on|off - add your total time played to every recorded event",
+  "/doink group on|off - add who's in your party to every recorded event",
   "/doink realtime on|off|test|image on|off - post to Discord instantly via screenshots (needs the companion)",
   "/doink test <type> [count] - emit a fake event",
   "/doink dump [n] - print the last n queued events",
@@ -635,6 +801,7 @@ commands[""] = function()
   ns:Print("webhook: %s", WebhookStatus())
   ns:Print("realtime: %s", ns.Transports.Screenshot.Status())
   ns:Print("time played in events: %s", ns:GetOption("general", "played") and "on" or "off")
+  ns:Print("party in events: %s", ns:GetOption("general", "group") and "on" or "off")
   ns:Print("recorded for Discord (/doink enable <type>):")
   for _, notifier in ipairs(SortedNotifiers()) do
     local state = ns:GetOption(notifier.type, "enabled")
@@ -836,6 +1003,22 @@ commands.played = function(args)
       .. "Discord shows it on level-ups")
   else
     ns:Print("time played off")
+  end
+end
+
+commands.group = function(args)
+  local value = ParseValue(false, args)
+  if value == nil then
+    ns:Print("party in events: %s", ns:GetOption("general", "group") and "on" or "off")
+    ns:Print("usage: /doink group on|off")
+    return
+  end
+  ns:SetOption("general", "group", value)
+  if value then
+    ns:Print("party in events on: every recorded event lists who else is in your party "
+      .. "(not shown on Discord; for tools reading forward_url)")
+  else
+    ns:Print("party in events off")
   end
 end
 
