@@ -234,6 +234,8 @@ Loot: `rares_boe_only` (default true) drops rares (quality 3) only when they
 are known not to be Bind on Equip (an unknown bind type, `boe = null`,
 still posts); legendaries (quality 5) always post when they are gear
 and never when they aren't. Boss kills: `first_kill_only` (default false).
+Deaths: `skip_instances` (default false; issue #14) ignores deaths in a
+dungeon, raid, battleground or arena, for chat and Discord alike.
 
 Deferred to v1.1 pending beta findings: achievements (vanilla had none; Forever
 may add them), rare mob kills (combat log `UNIT_DIED` + classification).
@@ -247,8 +249,9 @@ per-type `enabled` (the Discord toggle) and the notifier filters only decide
 what is queued. Notifiers pass their filter's verdict to
 `ns:Emit(type, data, isTest, filtered)` instead of returning early (detection
 guards such as the death dedupe, mount throttle and secret checks still
-return; so does `wins_only`, which means "losses are ignored" for chat
-and Discord alike). Queued = `enabled and not filtered`; an unqueued event gets no seq,
+return; so do `wins_only`, which means "losses are ignored" for chat
+and Discord alike, and `death.skip_instances`, which ignores a death
+when `IsInInstance()` gives anything but `"none"`). Queued = `enabled and not filtered`; an unqueued event gets no seq,
 is not stored, and goes only to transports with `unqueued = true`
 (`Announce`; `json` is nil), never to Screenshot. `Emit` returns `envelope,
 queued`. Rules live in `ns.Defaults.announce` (per-character
@@ -410,7 +413,7 @@ tests/test_addon.lua`.
   data end }` and calls `ns:Emit(type, data, false, filtered)`, where
   `filtered` is true when the notifier's own (Discord) filter rejects the
   event: never return early on a preference filter, chat may still want
-  it (`wins_only` is the exception: a loss is dropped for both). `Test` returns a fixture `data` table for `/doink test`, which
+  it (`wins_only` and `death.skip_instances` are the exceptions: dropped for both). `Test` returns a fixture `data` table for `/doink test`, which
   bypasses the notifier's filter but not the enable flag (a disabled type
   is whispered, not recorded).
 - Options: read with `ns:GetOption(type, key)`. Per-char `config` stores only

@@ -12,7 +12,9 @@ ns.Defaults = {
   -- (or the client doesn't say: an unknown bind type counts as BoE).
   -- Legendaries post whenever they are gear, never when they aren't.
   loot      = { enabled = false, min_quality = 3, min_vendor_value = 10000, rares_boe_only = true },
-  death     = { enabled = false },
+  -- skip_instances: deaths in a dungeon, raid, battleground or arena are
+  -- ignored, for Discord and for chat alike (group content dies a lot).
+  death     = { enabled = false, skip_instances = false },
   quest     = { enabled = false },
   -- first_kill_only: post each boss only the first time this character kills it.
   boss_kill = { enabled = false, first_kill_only = false },

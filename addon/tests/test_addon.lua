@@ -1125,6 +1125,41 @@ test("announce: loot needs epic by default; rule rare lets blues through, with t
   slash("announce loot epic")
 end)
 
+test("death: skip_instances ignores deaths in instances, for chat too", function()
+  announceReset()
+  local wasInGuild = inGuild
+  inGuild = true
+  DeathRecap_HasEvents, DeathRecap_GetEvents = nil, nil
+  local n = count()
+  instanceKind = "party"
+  die(); runTimers()
+  eq(count(), n + 1, "option off: a dungeon death is recorded")
+  eq(#chat, 1, "option off: a dungeon death is announced")
+
+  slash("set death skip_instances on")
+  eq(ns:GetOption("death", "skip_instances"), true, "/doink set")
+  for _, kind in ipairs({ "party", "raid", "pvp", "arena", "scenario" }) do
+    instanceKind = kind
+    die(); runTimers()
+    eq(count(), n + 1, kind .. " death not recorded")
+    eq(#chat, 1, kind .. " death not announced")
+  end
+
+  instanceKind = "none"
+  die(); runTimers()
+  eq(count(), n + 2, "open-world death still recorded")
+  eq(lastChat()[1], "Died in Elwynn Forest.", "and announced")
+
+  instanceKind = "party"
+  slash("test death")
+  eq(count(), n + 3, "/doink test death still records in an instance")
+
+  instanceKind = "none"
+  slash("reset death")
+  inGuild = wasInGuild
+  announceReset()
+end)
+
 test("announce: deaths and boss kills yes, quests off unless asked", function()
   announceReset()
   die()
@@ -1448,10 +1483,10 @@ end
 test("options: registered once at login with every control and three headers", function()
   eq(settings.categories, 1, "one category")
   assert(settings.registered, "added to the AddOns list")
-  eq(#settings.controls, 7 + 3 + 10 + 7 + 1 + 2, "announce 7+3, discord 10+7+1, realtime 2")
+  eq(#settings.controls, 7 + 3 + 10 + 8 + 1 + 2, "announce 7+3, discord 10+8+1, realtime 2")
   local kinds = { checkbox = 0, dropdown = 0, slider = 0 }
   for _, c in ipairs(settings.controls) do kinds[c.kind] = kinds[c.kind] + 1 end
-  eq(kinds.checkbox, 24, "checkboxes"); eq(kinds.dropdown, 5, "dropdowns"); eq(kinds.slider, 1, "slider")
+  eq(kinds.checkbox, 25, "checkboxes"); eq(kinds.dropdown, 5, "dropdowns"); eq(kinds.slider, 1, "slider")
   for _, c in ipairs(settings.controls) do assert(c.name and c.name ~= "", c.variable .. " has a label") end
   ns.Options.Register()
   eq(settings.categories, 1, "registering again is a no-op")

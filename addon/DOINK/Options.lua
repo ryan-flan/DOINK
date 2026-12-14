@@ -142,6 +142,9 @@ local function Discord(layout)
   OptionCheckbox { variable = "boss_kill_first_kill_only", name = "Boss kills: first kill only",
     type = "boss_kill", key = "first_kill_only",
     tooltip = "Repeat kills aren't recorded." .. DISCORD_ONLY }
+  OptionCheckbox { variable = "death_skip_instances", name = "Deaths: not in instances",
+    type = "death", key = "skip_instances",
+    tooltip = "Deaths in dungeons, raids, battlegrounds and arenas are neither recorded for Discord nor announced in chat." }
   OptionCheckbox { variable = "duel_wins_only", name = "Duels: wins only", type = "duel", key = "wins_only",
     tooltip = "Losses are neither recorded for Discord nor announced in chat." }
   OptionCheckbox { variable = "battleground_wins_only", name = "Battlegrounds: wins only",

@@ -90,7 +90,7 @@ rules below are what each setting means; change them per character:
 - Skill-up: `max` (only when a skill reaches its cap), `milestones` (75/150/225/300), `all`, `off` (default)
 - Death, boss kill, quest, mount, duel, battleground: `on` or `off`
 
-These rules are the only thing that decides what goes to chat. The
+These rules decide what goes to chat, apart from the two settings below. The
 [Discord settings](#notifiers-what-gets-recorded-for-discord) (the
 per-type enable switches, loot's minimum quality and vendor value,
 `first_kill_only` and so on) only decide what is recorded for the
@@ -101,6 +101,10 @@ One setting covers both: `wins_only` (on by default) ignores duel and
 battleground losses everywhere. Turn it off
 (`/doink set duel wins_only off`) and chat says `Lost a duel to ...` /
 `Lost Warsong Gulch.` too.
+
+`skip_instances` (off by default) ignores your deaths inside dungeons,
+raids, battlegrounds and arenas, in chat and on Discord alike. Group
+content dies a lot: `/doink set death skip_instances on`.
 
 If the game refuses to send an announcement from an addon, DOINK tells you
 once per session and `/doink` shows how many were blocked.
@@ -378,13 +382,13 @@ retry.
 ### Notifiers (what gets recorded for Discord)
 
 These decide which events are recorded for Discord (all off until you enable them, e.g. `/doink enable loot`). They don't affect chat: the
-announcement rules above work on their own. The one exception is `wins_only`, which ignores losses for chat as well.
+announcement rules above work on their own. The exceptions are `wins_only`, which ignores losses for chat as well, and `skip_instances`, which ignores deaths inside dungeons, raids, battlegrounds and arenas for chat as well.
 
 | Type | Posts when | Options (defaults) |
 |---|---|---|
 | `level_up` | You level up | `milestones_only` off (on = every 10 levels) |
 | `loot` | You loot something good | `min_quality` 3 (rare), `min_vendor_value` 1g (whole stack). Either one is enough. `rares_boe_only` on: a rare counts only if it is Bind on Equip (or the game doesn't say). Legendaries always post when they are a weapon or armour, never when they aren't |
-| `death` | You die | |
+| `death` | You die | `skip_instances` off (on = deaths in dungeons, raids, battlegrounds and arenas are ignored, in chat too) |
 | `quest` | You turn in a quest | |
 | `boss_kill` | Your group kills a dungeon or raid boss (the embed lists your party and says `First kill!` the first time) | `first_kill_only` off |
 | `skill_up` | A skill reaches a milestone | `milestones_only` on (75/150/225/300) |

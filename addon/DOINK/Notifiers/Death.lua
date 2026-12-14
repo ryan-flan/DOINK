@@ -101,6 +101,16 @@ ns.Notifiers.Death = {
       ns:Debug("death: feign death, ignored")
       return
     end
+    -- skip_instances, like wins_only, means "ignored": neither recorded for
+    -- Discord nor announced in chat. IsInInstance's second value is "none"
+    -- in the open world, else party/raid/pvp/arena/scenario.
+    if ns:GetOption("death", "skip_instances") and IsInInstance then
+      local _, kind = IsInInstance()
+      if kind and kind ~= "none" then
+        ns:Debug("death: in an instance (%s), skip_instances on, ignored", tostring(kind))
+        return
+      end
+    end
     if retryPending or GetTime() - lastDeath < DEATH_COOLDOWN then
       ns:Debug("death: duplicate PLAYER_DEAD within %ds, ignored", DEATH_COOLDOWN)
       return
